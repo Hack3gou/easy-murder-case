@@ -2,7 +2,7 @@
  * @name EasyMurderCase
  * @author 3号
  * @description 荒らし対策用。右クリックからキック／BAN＋ブロック。13日の金曜日モードONでクリック一発処分＋画面効果＋音。BAN時は連投・URL誘導・画像宣伝っぽいメッセージを条件削除します。
- * @version 0.1.0
+ * @version 0.2.0
  */
 
 "use strict";
@@ -47,7 +47,277 @@ const DEFAULT_SETTINGS = Object.freeze({
     duplicateThreshold: 3,
     // チャンネル不明時のフォールバック一括削除期間（秒）。0で削除なし
     banDeleteSecondsFallback: 86400,
+    // UI言語: "auto" | "ja" | "en" | "zh" | "ko"
+    language: "auto",
 });
+
+
+/* ---- i18n: ja / en / zh (Simplified) / ko ---- */
+const SUPPORTED_LOCALES = ["ja", "en", "zh", "ko"];
+
+function normalizeLocale(raw) {
+    const value = String(raw || "").toLowerCase();
+    if (value.startsWith("ja")) return "ja";
+    if (value.startsWith("zh")) return "zh";
+    if (value.startsWith("ko")) return "ko";
+    if (value.startsWith("en")) return "en";
+    return null;
+}
+
+function detectLocale() {
+    try {
+        const docLang =
+            typeof document !== "undefined" && document.documentElement
+                ? document.documentElement.lang
+                : null;
+        const fromDoc = normalizeLocale(docLang);
+        if (fromDoc) return fromDoc;
+    } catch (_) {}
+    try {
+        const nav =
+            typeof navigator !== "undefined"
+                ? navigator.language || (navigator.languages && navigator.languages[0])
+                : null;
+        const fromNav = normalizeLocale(nav);
+        if (fromNav) return fromNav;
+    } catch (_) {}
+    return "en";
+}
+
+function resolveLocale(setting) {
+    if (setting && setting !== "auto" && SUPPORTED_LOCALES.includes(setting)) return setting;
+    return detectLocale();
+}
+
+function formatString(template, vars) {
+    return String(template).replace(/\{(\w+)\}/g, (_, key) =>
+        vars && vars[key] != null ? String(vars[key]) : ""
+    );
+}
+
+const STRINGS = {
+    ja: {
+        banner: "🔪 EASY MURDER CASE — Friday the 13th mode ON｜クリックで処分（{action}＋ブロック）｜バナーをクリックでOFF",
+        kick: "キック", ban: "BAN",
+        modeOnToast: "🔪 Easy murder case: Friday the 13th mode ON\nクリックで処分。バナーか Ctrl+Shift+M でOFF。",
+        modeOffToast: "Easy murder case: モードOFF。事件は終わったよ。",
+        selfTarget: "Easy murder case: 自分自身は対象にできないよ",
+        kickApiMissing: "キック用の内部APIが見つかりませんでした",
+        banApiMissing: "BAN用の内部APIが見つかりませんでした",
+        blockApiMissing: "ブロック用の内部APIが見つかりませんでした",
+        purgeApiMissing: "メッセージ削除用の内部APIが見つかりませんでした",
+        purgeResult: "証拠隠滅（条件一致メッセージ削除）: {count}件",
+        stepOk: "{step}: OK",
+        stepFailed: "{step}: 失敗（{error}）",
+        failedMarker: "失敗",
+        resultTitle: "🔪 Easy murder case: {username} の事件ファイル",
+        caseClosed: "事件解決。13日の金曜日は終わったよ。",
+        labelPurge: "証拠隠滅（連投・URL誘導・画像宣伝メッセージの条件削除）",
+        labelKick: "サーバーからキック（退会させる）",
+        labelBan: "サーバーからBAN（再加入不可）",
+        labelBlock: "ブロック",
+        confirmSuspect: "事件ファイル No.13 — 容疑者: {username}（ID: {userId}）",
+        confirmIntro: "次の処分を実行するよ。取り消しはできないものもあるから確認してね。",
+        confirmPermission: "{action}には対応する権限がいるよ。権限がなければその項目だけ失敗する。",
+        confirmBlockOnly: "サーバー外なのでブロックだけだよ。",
+        confirmText: "処分する", cancelText: "見逃す",
+        menuKick: "🔪 Easy murder case（キック＋ブロック）",
+        menuBan: "🔪 Easy murder case（BAN＋ブロック）",
+        menuModeOff: "Friday the 13th mode: OFFにする",
+        menuModeOn: "Friday the 13th mode: ONにする（クリック一発処分）",
+        languageName: "言語 / Language",
+        languageNote: "UIの言語です。自動はDiscordの言語設定に従います。",
+        languageAuto: "自動",
+        modeActionName: "モードON時のクリック動作",
+        modeActionNote: "Friday the 13th mode中にクリックした時の処分です。ブロックは常時セット。",
+        optBanBlock: "BAN＋ブロック", optKickBlock: "キック＋ブロック",
+        autoFridayName: "13日の金曜日に自動でモードON",
+        autoFridayNote: "13日の金曜日になるとFriday the 13th modeが勝手にONになります。",
+        soundName: "効果音",
+        soundNote: "モード切替時と処分時にWebAudioで音を鳴らします。",
+        effectsName: "画面効果",
+        effectsNote: "モードON中の赤い縁取り・バナーと、処分時のフラッシュです。",
+        deleteDupName: "BAN時: 同一内容の連投を削除",
+        deleteDupNote: "直近100件で同一内容がしきい値以上のものを消します。",
+        deleteUrlName: "BAN時: URL誘導メッセージを削除",
+        deleteUrlNote: "URL・招待リンクを含む相手のメッセージを消します。",
+        deleteImgName: "BAN時: 画像付き宣伝っぽいメッセージを削除",
+        deleteImgNote: "画像＋宣伝ワード／URL／本文ほぼなしのものを消します。",
+        thresholdName: "連投のしきい値（件）",
+        thresholdNote: "同一内容がこの件数以上で連投とみなします。",
+        fallbackName: "BAN一括削除フォールバック（秒）",
+        fallbackNote: "チャンネルが特定できない時だけ使う一括削除期間。0で削除なし、最大604800（7日）。",
+        reasonName: "キック／BAN理由（監査ログ）",
+        reasonNote: "サーバーの監査ログに残る理由です。",
+    },
+    en: {
+        banner: "🔪 EASY MURDER CASE — Friday the 13th mode ON | Click to punish ({action} + block) | Click banner to turn OFF",
+        kick: "Kick", ban: "BAN",
+        modeOnToast: "🔪 Easy murder case: Friday the 13th mode ON\nClick to punish. Banner or Ctrl+Shift+M to turn OFF.",
+        modeOffToast: "Easy murder case: Mode OFF. The case is closed.",
+        selfTarget: "Easy murder case: You cannot target yourself",
+        kickApiMissing: "Internal API for kicking was not found",
+        banApiMissing: "Internal API for banning was not found",
+        blockApiMissing: "Internal API for blocking was not found",
+        purgeApiMissing: "Internal API for deleting messages was not found",
+        purgeResult: "Evidence cleanup (matching messages deleted): {count}",
+        stepOk: "{step}: OK",
+        stepFailed: "{step}: Failed ({error})",
+        failedMarker: "Failed",
+        resultTitle: "🔪 Easy murder case: Case file for {username}",
+        caseClosed: "Case solved. Friday the 13th is over.",
+        labelPurge: "Evidence cleanup (delete duplicate spam / URL lures / image promos)",
+        labelKick: "Kick from server",
+        labelBan: "Ban from server (cannot rejoin)",
+        labelBlock: "Block",
+        confirmSuspect: "Case file No.13 — Suspect: {username} (ID: {userId})",
+        confirmIntro: "The following will be carried out. Some actions cannot be undone, so please confirm.",
+        confirmPermission: "{action} requires the corresponding permission. Without it, only that item fails.",
+        confirmBlockOnly: "Outside a server, so block only.",
+        confirmText: "Punish", cancelText: "Let them go",
+        menuKick: "🔪 Easy murder case (Kick + Block)",
+        menuBan: "🔪 Easy murder case (BAN + Block)",
+        menuModeOff: "Friday the 13th mode: Turn OFF",
+        menuModeOn: "Friday the 13th mode: Turn ON (one-click punish)",
+        languageName: "Language / 言語",
+        languageNote: "UI language. Auto follows Discord's language setting.",
+        languageAuto: "Auto",
+        modeActionName: "Click action while mode is ON",
+        modeActionNote: "Punishment when clicking during Friday the 13th mode. Block is always included.",
+        optBanBlock: "BAN + Block", optKickBlock: "Kick + Block",
+        autoFridayName: "Auto-enable mode on Friday the 13th",
+        autoFridayNote: "Friday the 13th mode turns itself ON when the date is Friday the 13th.",
+        soundName: "Sound effects",
+        soundNote: "Play WebAudio sounds on mode toggle and punishment.",
+        effectsName: "Screen effects",
+        effectsNote: "Red vignette and banner while mode is ON, plus flash on punishment.",
+        deleteDupName: "On BAN: delete duplicate spam",
+        deleteDupNote: "Deletes identical messages appearing at least the threshold times in the last 100.",
+        deleteUrlName: "On BAN: delete URL-lure messages",
+        deleteUrlNote: "Deletes the target's messages containing URLs or invite links.",
+        deleteImgName: "On BAN: delete image-promo-like messages",
+        deleteImgNote: "Deletes image messages with promo words, URLs, or almost no text.",
+        thresholdName: "Duplicate threshold (count)",
+        thresholdNote: "Identical content at or above this count counts as spam.",
+        fallbackName: "BAN bulk-delete fallback (seconds)",
+        fallbackNote: "Bulk delete period used only when the channel is unknown. 0 = none, max 604800 (7 days).",
+        reasonName: "Kick/BAN reason (audit log)",
+        reasonNote: "Reason left in the server audit log.",
+    },
+    zh: {
+        banner: "🔪 EASY MURDER CASE — 13号星期五模式 ON｜点击处分（{action}＋拉黑）｜点击横幅关闭",
+        kick: "踢出", ban: "封禁",
+        modeOnToast: "🔪 Easy murder case: 13号星期五模式 ON\n点击处分。点击横幅或 Ctrl+Shift+M 关闭。",
+        modeOffToast: "Easy murder case: 模式已关闭。案件结束了。",
+        selfTarget: "Easy murder case: 不能以自己为目标",
+        kickApiMissing: "未找到踢出用的内部 API",
+        banApiMissing: "未找到封禁用内部 API",
+        blockApiMissing: "未找到拉黑用的内部 API",
+        purgeApiMissing: "未找到删除消息用的内部 API",
+        purgeResult: "销毁证据（删除符合条件的消息）: {count} 条",
+        stepOk: "{step}: OK",
+        stepFailed: "{step}: 失败（{error}）",
+        failedMarker: "失败",
+        resultTitle: "🔪 Easy murder case: {username} 的案件档案",
+        caseClosed: "案件解决。13号星期五结束了。",
+        labelPurge: "销毁证据（删除刷屏・URL诱导・图片宣传消息）",
+        labelKick: "从服务器踢出",
+        labelBan: "从服务器封禁（无法重新加入）",
+        labelBlock: "拉黑",
+        confirmSuspect: "案件档案 No.13 — 嫌疑人: {username}（ID: {userId}）",
+        confirmIntro: "将执行以下处分。有些无法撤销，请确认。",
+        confirmPermission: "{action}需要相应权限。没有权限时仅该项失败。",
+        confirmBlockOnly: "不在服务器内，因此仅拉黑。",
+        confirmText: "处分", cancelText: "放过",
+        menuKick: "🔪 Easy murder case（踢出＋拉黑）",
+        menuBan: "🔪 Easy murder case（封禁＋拉黑）",
+        menuModeOff: "13号星期五模式: 关闭",
+        menuModeOn: "13号星期五模式: 开启（点击一键处分）",
+        languageName: "语言 / Language",
+        languageNote: "界面语言。自动将跟随 Discord 的语言设置。",
+        languageAuto: "自动",
+        modeActionName: "模式开启时的点击动作",
+        modeActionNote: "13号星期五模式中点击时的处分。始终附带拉黑。",
+        optBanBlock: "封禁＋拉黑", optKickBlock: "踢出＋拉黑",
+        autoFridayName: "13号星期五自动开启模式",
+        autoFridayNote: "到了13号星期五，13号星期五模式会自动开启。",
+        soundName: "音效",
+        soundNote: "模式切换和处分时用 WebAudio 播放声音。",
+        effectsName: "画面效果",
+        effectsNote: "模式开启时的红色边框・横幅，以及处分时的闪光。",
+        deleteDupName: "封禁时: 删除相同内容刷屏",
+        deleteDupNote: "删除最近100条中相同内容达到阈值的消息。",
+        deleteUrlName: "封禁时: 删除 URL 诱导消息",
+        deleteUrlNote: "删除对方包含 URL・邀请链接的消息。",
+        deleteImgName: "封禁时: 删除疑似图片宣传消息",
+        deleteImgNote: "删除图片＋宣传词／URL／几乎无正文的消息。",
+        thresholdName: "刷屏阈值（条）",
+        thresholdNote: "相同内容达到此条数以上视为刷屏。",
+        fallbackName: "封禁批量删除回退（秒）",
+        fallbackNote: "仅在无法确定频道时使用的批量删除时长。0为不删除，最大604800（7天）。",
+        reasonName: "踢出／封禁理由（审计日志）",
+        reasonNote: "留在服务器审计日志中的理由。",
+    },
+    ko: {
+        banner: "🔪 EASY MURDER CASE — 13일의 금요일 모드 ON｜클릭으로 처분({action}+차단)｜배너 클릭으로 OFF",
+        kick: "킥", ban: "BAN",
+        modeOnToast: "🔪 Easy murder case: 13일의 금요일 모드 ON\n클릭으로 처분. 배너나 Ctrl+Shift+M으로 OFF.",
+        modeOffToast: "Easy murder case: 모드 OFF. 사건은 끝났어.",
+        selfTarget: "Easy murder case: 자기 자신은 대상으로 할 수 없어",
+        kickApiMissing: "킥용 내부 API를 찾을 수 없었습니다",
+        banApiMissing: "BAN용 내부 API를 찾을 수 없었습니다",
+        blockApiMissing: "차단용 내부 API를 찾을 수 없었습니다",
+        purgeApiMissing: "메시지 삭제용 내부 API를 찾을 수 없었습니다",
+        purgeResult: "증거 인멸(조건 일치 메시지 삭제): {count}건",
+        stepOk: "{step}: OK",
+        stepFailed: "{step}: 실패({error})",
+        failedMarker: "실패",
+        resultTitle: "🔪 Easy murder case: {username}의 사건 파일",
+        caseClosed: "사건 해결. 13일의 금요일은 끝났어.",
+        labelPurge: "증거 인멸(도배・URL 유도・이미지 홍보 메시지 조건 삭제)",
+        labelKick: "서버에서 킥(퇴장시키기)",
+        labelBan: "서버에서 BAN(재가입 불가)",
+        labelBlock: "차단",
+        confirmSuspect: "사건 파일 No.13 — 용의자: {username}(ID: {userId})",
+        confirmIntro: "다음 처분을 실행할게. 되돌릴 수 없는 것도 있으니 확인해줘.",
+        confirmPermission: "{action}에는 해당 권한이 필요해. 권한이 없으면 그 항목만 실패해.",
+        confirmBlockOnly: "서버 밖이라 차단만 할게.",
+        confirmText: "처분하기", cancelText: "봐주기",
+        menuKick: "🔪 Easy murder case(킥+차단)",
+        menuBan: "🔪 Easy murder case(BAN+차단)",
+        menuModeOff: "13일의 금요일 모드: OFF로 하기",
+        menuModeOn: "13일의 금요일 모드: ON으로 하기(클릭 한 번 처분)",
+        languageName: "언어 / Language",
+        languageNote: "UI 언어입니다. 자동은 Discord 언어 설정을 따릅니다.",
+        languageAuto: "자동",
+        modeActionName: "모드 ON 시 클릭 동작",
+        modeActionNote: "13일의 금요일 모드 중 클릭했을 때의 처분입니다. 차단은 항상 세트.",
+        optBanBlock: "BAN+차단", optKickBlock: "킥+차단",
+        autoFridayName: "13일의 금요일에 자동으로 모드 ON",
+        autoFridayNote: "13일의 금요일이 되면 13일의 금요일 모드가 자동으로 ON 됩니다.",
+        soundName: "효과음",
+        soundNote: "모드 전환 시와 처분 시 WebAudio로 소리를 냅니다.",
+        effectsName: "화면 효과",
+        effectsNote: "모드 ON 중 빨간 테두리・배너와 처분 시 플래시입니다.",
+        deleteDupName: "BAN 시: 동일 내용 도배 삭제",
+        deleteDupNote: "최근 100건에서 동일 내용이 임계값 이상인 것을 지웁니다.",
+        deleteUrlName: "BAN 시: URL 유도 메시지 삭제",
+        deleteUrlNote: "URL・초대 링크를 포함한 상대 메시지를 지웁니다.",
+        deleteImgName: "BAN 시: 이미지 홍보 같은 메시지 삭제",
+        deleteImgNote: "이미지+홍보 단어/URL/본문 거의 없음인 것을 지웁니다.",
+        thresholdName: "도배 임계값(건)",
+        thresholdNote: "동일 내용이 이 건수 이상이면 도배로 봅니다.",
+        fallbackName: "BAN 일괄 삭제 폴백(초)",
+        fallbackNote: "채널을 특정할 수 없을 때만 쓰는 일괄 삭제 기간. 0이면 삭제 없음, 최대 604800(7일).",
+        reasonName: "킥/BAN 이유(감사 로그)",
+        reasonNote: "서버 감사 로그에 남는 이유입니다.",
+    },
+};
+
+function translate(locale, key, vars) {
+    const table = STRINGS[locale] || STRINGS.en;
+    return formatString(table[key] || STRINGS.en[key] || key, vars);
+}
 
 function isId(value) {
     return typeof value === "string" && /^\d{5,}$/.test(value);
@@ -235,6 +505,9 @@ class EasyMurderCase {
             if (saved && typeof saved === "object") {
                 this.settings = { ...DEFAULT_SETTINGS, ...saved };
             }
+            if (!["auto", ...SUPPORTED_LOCALES].includes(this.settings.language)) {
+                this.settings.language = "auto";
+            }
         } catch (_) {
             this.settings = { ...DEFAULT_SETTINGS };
         }
@@ -244,6 +517,10 @@ class EasyMurderCase {
         try {
             BdApi.Data.save(PLUGIN_NAME, "settings", this.settings);
         } catch (_) {}
+    }
+
+    t(key, vars) {
+        return translate(resolveLocale(this.settings.language), key, vars);
     }
 
     toast(message, type) {
@@ -360,10 +637,9 @@ class EasyMurderCase {
             "box-sizing:border-box",
         ].join(";");
         const banner = document.createElement("div");
-        banner.textContent =
-            "🔪 EASY MURDER CASE — Friday the 13th mode ON｜クリックで処分（" +
-            (this.settings.modeDefaultAction === "ban" ? "BAN" : "キック") +
-            "＋ブロック）｜バナーをクリックでOFF";
+        banner.textContent = this.t("banner", {
+            action: this.t(this.settings.modeDefaultAction === "ban" ? "ban" : "kick"),
+        });
         banner.style.cssText = [
             "position:fixed",
             "top:0",
@@ -430,14 +706,11 @@ class EasyMurderCase {
         if (this.modeOn) {
             this.showOverlay();
             this.playSound("mode-on");
-            this.toast(
-                "🔪 Easy murder case: Friday the 13th mode ON\nクリックで処分。バナーか Ctrl+Shift+M でOFF。",
-                "info"
-            );
+            this.toast(this.t("modeOnToast"), "info");
         } else {
             this.hideOverlay();
             this.playSound("mode-off");
-            this.toast("Easy murder case: モードOFF。事件は終わったよ。", "info");
+            this.toast(this.t("modeOffToast"), "info");
         }
     }
 
@@ -476,7 +749,7 @@ class EasyMurderCase {
         const target = this.targetFromDom(event);
         if (!target) return;
         if (target.userId === this.currentUserId()) {
-            this.toast("Easy murder case: 自分自身は対象にできないよ", "error");
+            this.toast(this.t("selfTarget"), "error");
             return;
         }
         event.preventDefault();
@@ -511,7 +784,7 @@ class EasyMurderCase {
             });
             return;
         }
-        throw new Error("キック用の内部APIが見つかりませんでした");
+        throw new Error(this.t("kickApiMissing"));
     }
 
     async ban(target, deleteSeconds) {
@@ -533,7 +806,7 @@ class EasyMurderCase {
             });
             return;
         }
-        throw new Error("BAN用の内部APIが見つかりませんでした");
+        throw new Error(this.t("banApiMissing"));
     }
 
     async block(target) {
@@ -548,7 +821,7 @@ class EasyMurderCase {
             await relMod.addRelationship({ userId: target.userId, type: 2 });
             return;
         }
-        throw new Error("ブロック用の内部APIが見つかりませんでした");
+        throw new Error(this.t("blockApiMissing"));
     }
 
     /*
@@ -558,7 +831,7 @@ class EasyMurderCase {
     async purgeSpam(target) {
         const http = this.http();
         if (!http || typeof http.get !== "function" || typeof http.del !== "function") {
-            throw new Error("メッセージ削除用の内部APIが見つかりませんでした");
+            throw new Error(this.t("purgeApiMissing"));
         }
         const response = await http.get({
             url: `/channels/${target.channelId}/messages`,
@@ -588,7 +861,7 @@ class EasyMurderCase {
                 try {
                     if (step === "purge-spam") {
                         purged = await this.purgeSpam(target);
-                        results.push(`証拠隠滅（条件一致メッセージ削除）: ${purged}件`);
+                        results.push(this.t("purgeResult", { count: purged }));
                         continue;
                     }
                     if (step === "kick") await this.kick(target);
@@ -608,17 +881,22 @@ class EasyMurderCase {
                         await this.ban(target, deleteSeconds);
                     }
                     if (step === "block") await this.block(target);
-                    results.push(`${step}: OK`);
+                    results.push(this.t("stepOk", { step }));
                 } catch (error) {
                     results.push(
-                        `${step}: 失敗（${error && error.message ? error.message : error}）`
+                        this.t("stepFailed", {
+                            step,
+                            error: error && error.message ? error.message : error,
+                        })
                     );
                 }
             }
-            const failed = results.some((line) => line.includes("失敗"));
+            const failed = results.some((line) => line.includes(this.t("failedMarker")));
             this.toast(
-                `🔪 Easy murder case: ${target.username} の事件ファイル\n${results.join("\n")}` +
-                    (failed ? "" : "\n事件解決。13日の金曜日は終わったよ。"),
+                this.t("resultTitle", { username: target.username }) +
+                    "\n" +
+                    results.join("\n") +
+                    (failed ? "" : "\n" + this.t("caseClosed")),
                 failed ? "error" : "success"
             );
         } finally {
@@ -629,7 +907,7 @@ class EasyMurderCase {
     confirmAndExecute(target, mode) {
         if (!target) return;
         if (target.userId === this.currentUserId()) {
-            this.toast("Easy murder case: 自分自身は対象にできないよ", "error");
+            this.toast(this.t("selfTarget"), "error");
             return;
         }
         if (this.modeOn) {
@@ -641,22 +919,24 @@ class EasyMurderCase {
         }
         const plan = buildPlan(target, this.settings, mode);
         const labels = {
-            "purge-spam": "証拠隠滅（連投・URL誘導・画像宣伝メッセージの条件削除）",
-            kick: "サーバーからキック（退会させる）",
-            ban: "サーバーからBAN（再加入不可）",
-            block: "ブロック",
+            "purge-spam": this.t("labelPurge"),
+            kick: this.t("labelKick"),
+            ban: this.t("labelBan"),
+            block: this.t("labelBlock"),
         };
         const content = [
-            `事件ファイル No.13 — 容疑者: ${target.username}（ID: ${target.userId}）`,
-            "次の処分を実行するよ。取り消しはできないものもあるから確認してね。",
+            this.t("confirmSuspect", { username: target.username, userId: target.userId }),
+            this.t("confirmIntro"),
             ...plan.map((step) => `・${labels[step]}`),
             target.guildId
-                ? `${mode === "ban" ? "BAN" : "キック"}には対応する権限がいるよ。権限がなければその項目だけ失敗する。`
-                : "サーバー外なのでブロックだけだよ。",
+                ? this.t("confirmPermission", {
+                      action: this.t(mode === "ban" ? "ban" : "kick"),
+                  })
+                : this.t("confirmBlockOnly"),
         ];
         BdApi.UI.showConfirmationModal("🔪 Easy murder case", content, {
-            confirmText: "処分する",
-            cancelText: "見逃す",
+            confirmText: this.t("confirmText"),
+            cancelText: this.t("cancelText"),
             danger: true,
             onConfirm: () => {
                 this.playSound("execute");
@@ -680,21 +960,21 @@ class EasyMurderCase {
                         items: [
                             {
                                 id: "easy-murder-case-kick",
-                                label: "🔪 Easy murder case（キック＋ブロック）",
+                                label: this.t("menuKick"),
                                 color: "danger",
                                 action: () => this.confirmAndExecute(target, "kick"),
                             },
                             {
                                 id: "easy-murder-case-ban",
-                                label: "🔪 Easy murder case（BAN＋ブロック）",
+                                label: this.t("menuBan"),
                                 color: "danger",
                                 action: () => this.confirmAndExecute(target, "ban"),
                             },
                             {
                                 id: "easy-murder-case-mode",
                                 label: this.modeOn
-                                    ? "Friday the 13th mode: OFFにする"
-                                    : "Friday the 13th mode: ONにする（クリック一発処分）",
+                                    ? this.t("menuModeOff")
+                                    : this.t("menuModeOn"),
                                 action: () => this.setMode(!this.modeOn),
                             },
                         ],
@@ -750,80 +1030,95 @@ class EasyMurderCase {
 
     getSettingsPanel() {
         const s = this.settings;
+        const t = (key) => this.t(key);
         return BdApi.UI.buildSettingsPanel({
             settings: [
                 {
                     type: "dropdown",
+                    id: "language",
+                    name: t("languageName"),
+                    note: t("languageNote"),
+                    value: s.language,
+                    options: [
+                        { label: t("languageAuto"), value: "auto" },
+                        { label: "日本語", value: "ja" },
+                        { label: "English", value: "en" },
+                        { label: "中文（简体）", value: "zh" },
+                        { label: "한국어", value: "ko" },
+                    ],
+                },
+                {
+                    type: "dropdown",
                     id: "modeDefaultAction",
-                    name: "モードON時のクリック動作",
-                    note: "Friday the 13th mode中にクリックした時の処分です。ブロックは常時セット。",
+                    name: t("modeActionName"),
+                    note: t("modeActionNote"),
                     value: s.modeDefaultAction,
                     options: [
-                        { label: "BAN＋ブロック", value: "ban" },
-                        { label: "キック＋ブロック", value: "kick" },
+                        { label: t("optBanBlock"), value: "ban" },
+                        { label: t("optKickBlock"), value: "kick" },
                     ],
                 },
                 {
                     type: "switch",
                     id: "autoFriday13",
-                    name: "13日の金曜日に自動でモードON",
-                    note: "13日の金曜日になるとFriday the 13th modeが勝手にONになります。",
+                    name: t("autoFridayName"),
+                    note: t("autoFridayNote"),
                     value: s.autoFriday13,
                 },
                 {
                     type: "switch",
                     id: "sound",
-                    name: "効果音",
-                    note: "モード切替時と処分時にWebAudioで音を鳴らします。",
+                    name: t("soundName"),
+                    note: t("soundNote"),
                     value: s.sound,
                 },
                 {
                     type: "switch",
                     id: "effects",
-                    name: "画面効果",
-                    note: "モードON中の赤い縁取り・バナーと、処分時のフラッシュです。",
+                    name: t("effectsName"),
+                    note: t("effectsNote"),
                     value: s.effects,
                 },
                 {
                     type: "switch",
                     id: "deleteDuplicates",
-                    name: "BAN時: 同一内容の連投を削除",
-                    note: "直近100件で同一内容がしきい値以上のものを消します。",
+                    name: t("deleteDupName"),
+                    note: t("deleteDupNote"),
                     value: s.deleteDuplicates,
                 },
                 {
                     type: "switch",
                     id: "deleteUrls",
-                    name: "BAN時: URL誘導メッセージを削除",
-                    note: "URL・招待リンクを含む相手のメッセージを消します。",
+                    name: t("deleteUrlName"),
+                    note: t("deleteUrlNote"),
                     value: s.deleteUrls,
                 },
                 {
                     type: "switch",
                     id: "deleteImagePromo",
-                    name: "BAN時: 画像付き宣伝っぽいメッセージを削除",
-                    note: "画像＋宣伝ワード／URL／本文ほぼなしのものを消します。",
+                    name: t("deleteImgName"),
+                    note: t("deleteImgNote"),
                     value: s.deleteImagePromo,
                 },
                 {
                     type: "text",
                     id: "duplicateThreshold",
-                    name: "連投のしきい値（件）",
-                    note: "同一内容がこの件数以上で連投とみなします。",
+                    name: t("thresholdName"),
+                    note: t("thresholdNote"),
                     value: String(s.duplicateThreshold),
                 },
                 {
                     type: "text",
                     id: "banDeleteSecondsFallback",
-                    name: "BAN一括削除フォールバック（秒）",
-                    note: "チャンネルが特定できない時だけ使う一括削除期間。0で削除なし、最大604800（7日）。",
+                    name: t("fallbackName"),
+                    note: t("fallbackNote"),
                     value: String(s.banDeleteSecondsFallback),
                 },
                 {
                     type: "text",
                     id: "reason",
-                    name: "キック／BAN理由（監査ログ）",
-                    note: "サーバーの監査ログに残る理由です。",
+                    name: t("reasonName"),
+                    note: t("reasonNote"),
                     value: s.reason,
                 },
             ],
@@ -835,7 +1130,7 @@ class EasyMurderCase {
                     this.settings[id] = value;
                 }
                 this.saveSettings();
-                if (this.modeOn && id === "effects") this.showOverlay();
+                if (this.modeOn && (id === "effects" || id === "language")) this.showOverlay();
             },
         });
     }
@@ -857,5 +1152,9 @@ if (typeof module !== "undefined" && module.exports) {
         hasImage,
         isImagePromo,
         selectSpamMessages,
+        STRINGS,
+        normalizeLocale,
+        resolveLocale,
+        translate,
     };
 }

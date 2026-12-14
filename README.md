@@ -65,3 +65,22 @@ node test/logic.test.js
 
 条件判定・実行計画・対象抽出などの純粋関数のみテスト済み。
 実クライアント動作は未検証。
+
+## English
+
+Easy murder case is an anti-troll BetterDiscord plugin with Friday the 13th / murder-case flavor.
+
+- Right-click a member or message to get two actions plus a mode toggle:
+  - "🔪 Easy murder case (Kick + Block)"
+  - "🔪 Easy murder case (BAN + Block)" — cannot rejoin
+  - "Friday the 13th mode: ON/OFF"
+- Normally a "Case file No.13" confirmation modal appears before executing.
+- **Friday the 13th mode (ON)**: clicking a message/member immediately applies the configured action (kick or BAN) plus block, with a red vignette, banner, crosshair cursor, flash, and WebAudio sound effects. Turn it off via the banner, the menu, or `Ctrl+Shift+M`. It also auto-enables on Friday the 13th (can be disabled in settings).
+- **Conditional message deletion on BAN**: from the last 100 messages, only the target's duplicate spam, URL-lure, and image-promo-like messages are deleted individually. If the channel is unknown, it falls back to BAN bulk delete (`delete_message_seconds`, default 24 h).
+- No report feature. Each step's success/failure is shown in a toast; if an internal API is missing, that step is not executed (fail-closed). You can never target yourself.
+
+Install: put `EasyMurderCase.plugin.js` in your BetterDiscord plugins folder and enable it in Discord settings → BetterDiscord → Plugins.
+
+Language: UI supports Japanese, English, Simplified Chinese, and Korean. By default it follows Discord's language setting; you can override it in the plugin settings.
+
+Notes: unverified on the real Discord client; test on a test server with an alt account first. BetterDiscord is an unofficial client modification; use at your own risk. Kick/BAN/message deletion require the corresponding server permissions.
