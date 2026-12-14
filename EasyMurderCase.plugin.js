@@ -1,8 +1,8 @@
 /**
  * @name EasyMurderCase
  * @author 3号
- * @description 荒らし対策用。右クリックからキック／BAN＋ブロック。13日の金曜日モードONでクリック一発処分＋画面効果＋音。BAN時は連投・URL誘導・画像宣伝っぽいメッセージを条件削除します。
- * @version 0.2.0
+ * @description 荒らし対策用。右クリックからキック＋BAN（＋ブロック）。13日の金曜日モードONでクリック一発処分＋画面効果＋音。BAN時は連投・URL誘導・画像宣伝っぽいメッセージを条件削除します。
+ * @version 0.3.0
  */
 
 "use strict";
@@ -12,10 +12,12 @@
  *
  * 設計メモ:
  * - 入口は user-context（メンバー右クリック）と message（メッセージ右クリック）。
- *   メニューは2種類のみ: キック＋ブロック / BAN＋ブロック。通報機能はなし。
+ *   メニューは2種類のみ: キック＋BAN / キック＋BAN＋ブロック。通報機能はなし。
  * - 通常時は確認モーダル（殺人事件ファイル風の文言）を挟む。
  * - モードON（Friday the 13th mode）中は、メッセージ／メンバーを
- *   クリックするだけで設定したデフォルト動作（キック or BAN）＋ブロックを実行。
+ *   クリックするだけで設定したデフォルト動作（キック＋BAN or キック＋BAN＋ブロック）を実行。
+ *   実行順序はキック→BAN（→ブロック）。途中で失敗しても残りは試行し、
+ *   部分失敗はトーストで項目ごとに分かるようにする。サーバー外ではブロックのみ。
  *   右クリックメニューから選んだ場合も確認なしで即実行する。
  *   モードON中は赤いビネット＋バナー＋カーソル変更で一目で分かるようにし、
  *   クリック時に WebAudio で効果音を鳴らす（外部ファイルなし）。
@@ -34,8 +36,8 @@ const PLUGIN_NAME = "EasyMurderCase";
 
 const DEFAULT_SETTINGS = Object.freeze({
     reason: "荒らし対策 (Easy murder case)",
-    // モードON時のクリックで実行する動作: "kick" | "ban"
-    modeDefaultAction: "ban",
+    // モードON時のクリックで実行する動作: "kick-ban" | "kick-ban-block"
+    modeDefaultAction: "kick-ban-block",
     autoFriday13: true,
     sound: true,
     effects: true,
@@ -97,8 +99,9 @@ function formatString(template, vars) {
 
 const STRINGS = {
     ja: {
-        banner: "🔪 EASY MURDER CASE — Friday the 13th mode ON｜クリックで処分（{action}＋ブロック）｜バナーをクリックでOFF",
-        kick: "キック", ban: "BAN",
+        banner: "🔪 EASY MURDER CASE — Friday the 13th mode ON｜クリックで処分（{action}）｜バナーをクリックでOFF",
+        kick: "キック", ban: "BAN", block: "ブロック",
+        comboKickBan: "キック＋BAN", comboKickBanBlock: "キック＋BAN＋ブロック",
         modeOnToast: "🔪 Easy murder case: Friday the 13th mode ON\nクリックで処分。バナーか Ctrl+Shift+M でOFF。",
         modeOffToast: "Easy murder case: モードOFF。事件は終わったよ。",
         selfTarget: "Easy murder case: 自分自身は対象にできないよ",
@@ -121,16 +124,16 @@ const STRINGS = {
         confirmPermission: "{action}には対応する権限がいるよ。権限がなければその項目だけ失敗する。",
         confirmBlockOnly: "サーバー外なのでブロックだけだよ。",
         confirmText: "処分する", cancelText: "見逃す",
-        menuKick: "🔪 Easy murder case（キック＋ブロック）",
-        menuBan: "🔪 Easy murder case（BAN＋ブロック）",
+        menuKickBan: "🔪 Easy murder case（キック＋BAN）",
+        menuKickBanBlock: "🔪 Easy murder case（キック＋BAN＋ブロック）",
         menuModeOff: "Friday the 13th mode: OFFにする",
         menuModeOn: "Friday the 13th mode: ONにする（クリック一発処分）",
         languageName: "言語 / Language",
         languageNote: "UIの言語です。自動はDiscordの言語設定に従います。",
         languageAuto: "自動",
         modeActionName: "モードON時のクリック動作",
-        modeActionNote: "Friday the 13th mode中にクリックした時の処分です。ブロックは常時セット。",
-        optBanBlock: "BAN＋ブロック", optKickBlock: "キック＋ブロック",
+        modeActionNote: "Friday the 13th mode中にクリックした時の処分です。キック→BANの順に実行します。",
+        optKickBanBlock: "キック＋BAN＋ブロック", optKickBan: "キック＋BAN",
         autoFridayName: "13日の金曜日に自動でモードON",
         autoFridayNote: "13日の金曜日になるとFriday the 13th modeが勝手にONになります。",
         soundName: "効果音",
@@ -151,8 +154,9 @@ const STRINGS = {
         reasonNote: "サーバーの監査ログに残る理由です。",
     },
     en: {
-        banner: "🔪 EASY MURDER CASE — Friday the 13th mode ON | Click to punish ({action} + block) | Click banner to turn OFF",
-        kick: "Kick", ban: "BAN",
+        banner: "🔪 EASY MURDER CASE — Friday the 13th mode ON | Click to punish ({action}) | Click banner to turn OFF",
+        kick: "Kick", ban: "BAN", block: "Block",
+        comboKickBan: "Kick + BAN", comboKickBanBlock: "Kick + BAN + Block",
         modeOnToast: "🔪 Easy murder case: Friday the 13th mode ON\nClick to punish. Banner or Ctrl+Shift+M to turn OFF.",
         modeOffToast: "Easy murder case: Mode OFF. The case is closed.",
         selfTarget: "Easy murder case: You cannot target yourself",
@@ -175,16 +179,16 @@ const STRINGS = {
         confirmPermission: "{action} requires the corresponding permission. Without it, only that item fails.",
         confirmBlockOnly: "Outside a server, so block only.",
         confirmText: "Punish", cancelText: "Let them go",
-        menuKick: "🔪 Easy murder case (Kick + Block)",
-        menuBan: "🔪 Easy murder case (BAN + Block)",
+        menuKickBan: "🔪 Easy murder case (Kick + BAN)",
+        menuKickBanBlock: "🔪 Easy murder case (Kick + BAN + Block)",
         menuModeOff: "Friday the 13th mode: Turn OFF",
         menuModeOn: "Friday the 13th mode: Turn ON (one-click punish)",
         languageName: "Language / 言語",
         languageNote: "UI language. Auto follows Discord's language setting.",
         languageAuto: "Auto",
         modeActionName: "Click action while mode is ON",
-        modeActionNote: "Punishment when clicking during Friday the 13th mode. Block is always included.",
-        optBanBlock: "BAN + Block", optKickBlock: "Kick + Block",
+        modeActionNote: "Punishment when clicking during Friday the 13th mode. Runs kick, then BAN.",
+        optKickBanBlock: "Kick + BAN + Block", optKickBan: "Kick + BAN",
         autoFridayName: "Auto-enable mode on Friday the 13th",
         autoFridayNote: "Friday the 13th mode turns itself ON when the date is Friday the 13th.",
         soundName: "Sound effects",
@@ -205,8 +209,9 @@ const STRINGS = {
         reasonNote: "Reason left in the server audit log.",
     },
     zh: {
-        banner: "🔪 EASY MURDER CASE — 13号星期五模式 ON｜点击处分（{action}＋拉黑）｜点击横幅关闭",
-        kick: "踢出", ban: "封禁",
+        banner: "🔪 EASY MURDER CASE — 13号星期五模式 ON｜点击处分（{action}）｜点击横幅关闭",
+        kick: "踢出", ban: "封禁", block: "拉黑",
+        comboKickBan: "踢出＋封禁", comboKickBanBlock: "踢出＋封禁＋拉黑",
         modeOnToast: "🔪 Easy murder case: 13号星期五模式 ON\n点击处分。点击横幅或 Ctrl+Shift+M 关闭。",
         modeOffToast: "Easy murder case: 模式已关闭。案件结束了。",
         selfTarget: "Easy murder case: 不能以自己为目标",
@@ -229,16 +234,16 @@ const STRINGS = {
         confirmPermission: "{action}需要相应权限。没有权限时仅该项失败。",
         confirmBlockOnly: "不在服务器内，因此仅拉黑。",
         confirmText: "处分", cancelText: "放过",
-        menuKick: "🔪 Easy murder case（踢出＋拉黑）",
-        menuBan: "🔪 Easy murder case（封禁＋拉黑）",
+        menuKickBan: "🔪 Easy murder case（踢出＋封禁）",
+        menuKickBanBlock: "🔪 Easy murder case（踢出＋封禁＋拉黑）",
         menuModeOff: "13号星期五模式: 关闭",
         menuModeOn: "13号星期五模式: 开启（点击一键处分）",
         languageName: "语言 / Language",
         languageNote: "界面语言。自动将跟随 Discord 的语言设置。",
         languageAuto: "自动",
         modeActionName: "模式开启时的点击动作",
-        modeActionNote: "13号星期五模式中点击时的处分。始终附带拉黑。",
-        optBanBlock: "封禁＋拉黑", optKickBlock: "踢出＋拉黑",
+        modeActionNote: "13号星期五模式中点击时的处分。按踢出→封禁的顺序执行。",
+        optKickBanBlock: "踢出＋封禁＋拉黑", optKickBan: "踢出＋封禁",
         autoFridayName: "13号星期五自动开启模式",
         autoFridayNote: "到了13号星期五，13号星期五模式会自动开启。",
         soundName: "音效",
@@ -259,8 +264,9 @@ const STRINGS = {
         reasonNote: "留在服务器审计日志中的理由。",
     },
     ko: {
-        banner: "🔪 EASY MURDER CASE — 13일의 금요일 모드 ON｜클릭으로 처분({action}+차단)｜배너 클릭으로 OFF",
-        kick: "킥", ban: "BAN",
+        banner: "🔪 EASY MURDER CASE — 13일의 금요일 모드 ON｜클릭으로 처분({action})｜배너 클릭으로 OFF",
+        kick: "킥", ban: "BAN", block: "차단",
+        comboKickBan: "킥+BAN", comboKickBanBlock: "킥+BAN+차단",
         modeOnToast: "🔪 Easy murder case: 13일의 금요일 모드 ON\n클릭으로 처분. 배너나 Ctrl+Shift+M으로 OFF.",
         modeOffToast: "Easy murder case: 모드 OFF. 사건은 끝났어.",
         selfTarget: "Easy murder case: 자기 자신은 대상으로 할 수 없어",
@@ -283,16 +289,16 @@ const STRINGS = {
         confirmPermission: "{action}에는 해당 권한이 필요해. 권한이 없으면 그 항목만 실패해.",
         confirmBlockOnly: "서버 밖이라 차단만 할게.",
         confirmText: "처분하기", cancelText: "봐주기",
-        menuKick: "🔪 Easy murder case(킥+차단)",
-        menuBan: "🔪 Easy murder case(BAN+차단)",
+        menuKickBan: "🔪 Easy murder case(킥+BAN)",
+        menuKickBanBlock: "🔪 Easy murder case(킥+BAN+차단)",
         menuModeOff: "13일의 금요일 모드: OFF로 하기",
         menuModeOn: "13일의 금요일 모드: ON으로 하기(클릭 한 번 처분)",
         languageName: "언어 / Language",
         languageNote: "UI 언어입니다. 자동은 Discord 언어 설정을 따릅니다.",
         languageAuto: "자동",
         modeActionName: "모드 ON 시 클릭 동작",
-        modeActionNote: "13일의 금요일 모드 중 클릭했을 때의 처분입니다. 차단은 항상 세트.",
-        optBanBlock: "BAN+차단", optKickBlock: "킥+차단",
+        modeActionNote: "13일의 금요일 모드 중 클릭했을 때의 처분입니다. 킥→BAN 순서로 실행합니다.",
+        optKickBanBlock: "킥+BAN+차단", optKickBan: "킥+BAN",
         autoFridayName: "13일의 금요일에 자동으로 모드 ON",
         autoFridayNote: "13일의 금요일이 되면 13일의 금요일 모드가 자동으로 ON 됩니다.",
         soundName: "효과음",
@@ -378,16 +384,32 @@ function findTargetInProps(root, maxDepth) {
     return null;
 }
 
-/* 実行計画。mode は "kick" | "ban"。ブロックは常時セット。 */
+/*
+ * 処分モードを正規化する。
+ * 現行: "kick-ban" | "kick-ban-block"
+ * 旧設定値（v0.2.0以前）: "ban"（BAN＋ブロック）→ "kick-ban-block"、
+ *                          "kick"（キック＋ブロック）→ "kick-ban"
+ */
+function normalizeMode(mode) {
+    if (mode === "kick-ban" || mode === "kick-ban-block") return mode;
+    if (mode === "kick") return "kick-ban";
+    return "kick-ban-block";
+}
+
+/*
+ * 実行計画。mode は "kick-ban" | "kick-ban-block"。
+ * 実行順序はキック→BAN（→ブロック）。条件削除はBAN前に行う。
+ * サーバー外（DM等）ではキック/BAN不可なのでブロックのみ。
+ */
 function buildPlan(target, settings, mode) {
     if (!target) return [];
     if (!target.guildId) return ["block"];
     const plan = [];
-    if (mode === "ban" && target.channelId && spamDeletionEnabled(settings)) {
+    if (target.channelId && spamDeletionEnabled(settings)) {
         plan.push("purge-spam");
     }
-    plan.push(mode === "ban" ? "ban" : "kick");
-    plan.push("block");
+    plan.push("kick", "ban");
+    if (normalizeMode(mode) === "kick-ban-block") plan.push("block");
     return plan;
 }
 
@@ -508,6 +530,7 @@ class EasyMurderCase {
             if (!["auto", ...SUPPORTED_LOCALES].includes(this.settings.language)) {
                 this.settings.language = "auto";
             }
+            this.settings.modeDefaultAction = normalizeMode(this.settings.modeDefaultAction);
         } catch (_) {
             this.settings = { ...DEFAULT_SETTINGS };
         }
@@ -638,7 +661,11 @@ class EasyMurderCase {
         ].join(";");
         const banner = document.createElement("div");
         banner.textContent = this.t("banner", {
-            action: this.t(this.settings.modeDefaultAction === "ban" ? "ban" : "kick"),
+            action: this.t(
+                normalizeMode(this.settings.modeDefaultAction) === "kick-ban-block"
+                    ? "comboKickBanBlock"
+                    : "comboKickBan"
+            ),
         });
         banner.style.cssText = [
             "position:fixed",
@@ -768,12 +795,17 @@ class EasyMurderCase {
             ["removeGuildMember"],
             ["removeMember"],
         ];
+        let lastError = null;
         for (const keys of candidates) {
             const mod = this.findModuleByKeys(...keys);
             const fn = mod && mod[keys[0]];
             if (typeof fn === "function") {
-                await fn(target.guildId, target.userId, this.settings.reason);
-                return;
+                try {
+                    await fn(target.guildId, target.userId, this.settings.reason);
+                    return;
+                } catch (error) {
+                    lastError = error;
+                }
             }
         }
         const http = this.http();
@@ -784,21 +816,27 @@ class EasyMurderCase {
             });
             return;
         }
-        throw new Error(this.t("kickApiMissing"));
+        throw lastError || new Error(this.t("kickApiMissing"));
     }
 
     async ban(target, deleteSeconds) {
         const candidates = [["banMember"], ["banGuildMember"], ["createGuildBan"]];
+        let lastError = null;
         for (const keys of candidates) {
             const mod = this.findModuleByKeys(...keys);
             const fn = mod && mod[keys[0]];
             if (typeof fn === "function") {
-                await fn(target.guildId, target.userId, this.settings.reason);
-                return;
+                try {
+                    await fn(target.guildId, target.userId, this.settings.reason);
+                    return;
+                } catch (error) {
+                    lastError = error;
+                }
             }
         }
         const http = this.http();
         if (http && typeof http.put === "function") {
+            // キック済み（非メンバー）でも PUT ban でBANできる
             await http.put({
                 url: `/guilds/${target.guildId}/bans/${target.userId}`,
                 body: { delete_message_seconds: deleteSeconds || 0 },
@@ -806,7 +844,7 @@ class EasyMurderCase {
             });
             return;
         }
-        throw new Error(this.t("banApiMissing"));
+        throw lastError || new Error(this.t("banApiMissing"));
     }
 
     async block(target) {
@@ -856,7 +894,15 @@ class EasyMurderCase {
         try {
             const plan = buildPlan(target, this.settings, mode);
             const results = [];
+            const stepLabels = {
+                kick: this.t("kick"),
+                ban: this.t("ban"),
+                block: this.t("block"),
+            };
             let purged = null;
+            let failed = false;
+            // 部分失敗でも残りのステップは試行する
+            // （キック失敗→BAN試行、BAN失敗→ブロック試行）
             for (const step of plan) {
                 try {
                     if (step === "purge-spam") {
@@ -881,17 +927,17 @@ class EasyMurderCase {
                         await this.ban(target, deleteSeconds);
                     }
                     if (step === "block") await this.block(target);
-                    results.push(this.t("stepOk", { step }));
+                    results.push(this.t("stepOk", { step: stepLabels[step] || step }));
                 } catch (error) {
+                    failed = true;
                     results.push(
                         this.t("stepFailed", {
-                            step,
+                            step: stepLabels[step] || step,
                             error: error && error.message ? error.message : error,
                         })
                     );
                 }
             }
-            const failed = results.some((line) => line.includes(this.t("failedMarker")));
             this.toast(
                 this.t("resultTitle", { username: target.username }) +
                     "\n" +
@@ -930,7 +976,11 @@ class EasyMurderCase {
             ...plan.map((step) => `・${labels[step]}`),
             target.guildId
                 ? this.t("confirmPermission", {
-                      action: this.t(mode === "ban" ? "ban" : "kick"),
+                      action: this.t(
+                          normalizeMode(mode) === "kick-ban-block"
+                              ? "comboKickBanBlock"
+                              : "comboKickBan"
+                      ),
                   })
                 : this.t("confirmBlockOnly"),
         ];
@@ -959,16 +1009,17 @@ class EasyMurderCase {
                         type: "group",
                         items: [
                             {
-                                id: "easy-murder-case-kick",
-                                label: this.t("menuKick"),
+                                id: "easy-murder-case-kick-ban",
+                                label: this.t("menuKickBan"),
                                 color: "danger",
-                                action: () => this.confirmAndExecute(target, "kick"),
+                                action: () => this.confirmAndExecute(target, "kick-ban"),
                             },
                             {
-                                id: "easy-murder-case-ban",
-                                label: this.t("menuBan"),
+                                id: "easy-murder-case-kick-ban-block",
+                                label: this.t("menuKickBanBlock"),
                                 color: "danger",
-                                action: () => this.confirmAndExecute(target, "ban"),
+                                action: () =>
+                                    this.confirmAndExecute(target, "kick-ban-block"),
                             },
                             {
                                 id: "easy-murder-case-mode",
@@ -1052,10 +1103,10 @@ class EasyMurderCase {
                     id: "modeDefaultAction",
                     name: t("modeActionName"),
                     note: t("modeActionNote"),
-                    value: s.modeDefaultAction,
+                    value: normalizeMode(s.modeDefaultAction),
                     options: [
-                        { label: t("optBanBlock"), value: "ban" },
-                        { label: t("optKickBlock"), value: "kick" },
+                        { label: t("optKickBanBlock"), value: "kick-ban-block" },
+                        { label: t("optKickBan"), value: "kick-ban" },
                     ],
                 },
                 {
@@ -1130,7 +1181,11 @@ class EasyMurderCase {
                     this.settings[id] = value;
                 }
                 this.saveSettings();
-                if (this.modeOn && (id === "effects" || id === "language")) this.showOverlay();
+                if (
+                    this.modeOn &&
+                    (id === "effects" || id === "language" || id === "modeDefaultAction")
+                )
+                    this.showOverlay();
             },
         });
     }
@@ -1145,6 +1200,7 @@ if (typeof module !== "undefined" && module.exports) {
         extractTarget,
         findTargetInProps,
         buildPlan,
+        normalizeMode,
         isFriday13,
         spamDeletionEnabled,
         normalizeContent,
